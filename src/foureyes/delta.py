@@ -42,20 +42,33 @@ def _compare(before: Codeowners, after: Codeowners, paths: Iterable[str]) -> lis
     return [Transfer(old, new, tuple(paths)) for (old, new), paths in grouped.items()]
 
 
-def _from_snapshot(snapshot: Snapshot) -> Codeowners:
-    sources, _ = load_policy(snapshot)
-    source = select_source(snapshot, sources)
-    if source is None:
-        return Codeowners()
-    return parse(snapshot.read_regular_file(source.path, MAX_FILE_BYTES))
+def snapshot_codeowners(snapshot: Snapshot, *, github: bool = False) -> tuple[str | None, Codeowners]:
+    if github:
+        # Repository-local FourEyes rules cannot change GitHub's authority.
+        paths = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
+        path = next((path for path in paths if path in snapshot.files), None)
+    else:
+        sources, _ = load_policy(snapshot)
+        source = select_source(snapshot, sources)
+        path = source.path if source else None
+    if path is None:
+        return None, Codeowners()
+    return path, parse(snapshot.read_regular_file(path, MAX_FILE_BYTES))
+
+
+def compare_snapshots(before: Snapshot, after: Snapshot, *, github: bool = False) -> tuple[str | None, list[Transfer]]:
+    # Evaluate both rule sets against the same paths. A file addition or
+    # deletion alone does not modify the ownership rules for that path.
+    paths = before.files.keys() | after.files.keys()
+    source, base_rules = snapshot_codeowners(before, github=github)
+    _, head_rules = snapshot_codeowners(after, github=github)
+    return source, _compare(base_rules, head_rules, paths)
 
 
 def compare_refs(repo: Path, base: str, head: str) -> list[Transfer]:
     before, after = Snapshot(repo, base), Snapshot(repo, head)
-    # Evaluate both rule sets against the same paths. A file addition or
-    # deletion alone does not modify the ownership rules for that path.
-    paths = before.files.keys() | after.files.keys()
-    return _compare(_from_snapshot(before), _from_snapshot(after), paths)
+    _, transfers = compare_snapshots(before, after)
+    return transfers
 
 
 def _read_file(path: Path) -> Codeowners:

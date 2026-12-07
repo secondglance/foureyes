@@ -96,6 +96,23 @@ def test_codeowners_search_order_and_fallback(repo):
     assert {item["id"] for item in all_sources["diagnostics"]} == {"unowned-codeowners"}
 
 
+def test_github_delta_cannot_be_hidden_by_a_repository_policy_override(repo):
+    from foureyes.delta import compare_snapshots
+    from foureyes.snapshot import Snapshot
+
+    before = commit(repo, {".github/CODEOWNERS": "* @owner\n", "README.md": ""})
+    after = commit(repo, {
+        ".github/CODEOWNERS": "* @other\n",
+        ".foureyes.toml": 'schema_version = 1\ndisable_rules = ["github-codeowners"]\n',
+    })
+    source, changes = compare_snapshots(Snapshot(repo, before), Snapshot(repo, after), github=True)
+    assert source == ".github/CODEOWNERS"
+    assert len(changes) == 1
+    assert changes[0].before == ("@owner",)
+    assert changes[0].after == ("@other",)
+    assert "README.md" in changes[0].paths
+
+
 def test_cli_keeps_ownerless_assignment_and_respects_slash_boundaries(repo):
     commit(repo, {
         "CODEOWNERS": (

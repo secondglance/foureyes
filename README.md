@@ -79,6 +79,125 @@ assignments. GitHub still decides which accounts and teams can review.
 `foureyes diff` exits 0 when ownership stays the same, 1 when at least
 one path changes ownership, and 2 when it cannot compare the inputs.
 
+## Gate changes to review authority on GitHub
+
+FourEyes compares the base branch with the tree GitHub would merge. It reads
+CODEOWNERS in GitHub's source order and uses the base map for approval.
+Each changed ownership group needs a verified base owner to approve the
+current PR head. The PR author, the recorded delegator, and bot or known
+agent reviewers cannot supply that approval. Different base owners can cover
+different groups. If a group has no base owners, approvals alone cannot pass.
+A PR with zero authority changes gets a passing status without a new comment.
+
+FourEyes reports GitHub account and commit trailer evidence of agent
+involvement. Commit messages can name an agent, but they cannot prove who
+delegated the work. A repository admin who can verify that identity can post
+`/foureyes delegator @login HEAD_SHA` on the PR using its full current head
+SHA. Use a new comment for each revision. FourEyes blocks on missing or
+conflicting delegation evidence when delegation is indicated.
+
+When approval is impossible, a repository admin can apply the
+`foureyes:bypass` label. FourEyes reads the label event and verifies
+the actor's admin access. It records the actor and UTC time in its PR
+comment before posting a passing status. The record stays in that comment
+after label removal. An active bypass applies to the whole PR until removed.
+
+### Workflow example
+
+Add these two workflows to the default branch. In this example it is
+`main`. For ongoing use, pin the action to a reviewed commit SHA. While
+the action repository is private, another repository needs access to use it.
+
+`.github/workflows/foureyes.yml`
+
+```yaml
+name: FourEyes authority gate
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review, labeled, unlabeled]
+  workflow_run:
+    workflows: [FourEyes review signal]
+    types: [completed]
+  issue_comment:
+    types: [created, edited, deleted]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: foureyes-authority
+  cancel-in-progress: false
+
+jobs:
+  authority:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: secondglance/foureyes@main
+        # Add the input below if team metadata is not visible to GITHUB_TOKEN.
+        # with:
+        #   members-token: ${{ secrets.FOUREYES_MEMBERS_TOKEN }}
+```
+
+`.github/workflows/foureyes-reviews.yml`
+
+```yaml
+name: FourEyes review signal
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+permissions: {}
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'true'
+```
+
+The review workflow signals that approvals changed. The gate reads the PR
+and reviews again from GitHub. It reads Git trees without checkout and
+executes only the installed action. Keep PR code, artifacts, and caches
+out of the workflow that holds the write token. Fork settings can delay the
+review signal. The scheduled run checks open PRs again, and
+`/foureyes recheck` requests a refresh from the PR.
+
+After the first successful run, require the **FourEyes / authority**
+status from **GitHub Actions** in the target branch's protection rules
+and require branches to be up to date. Keep status write access out of
+workflows that execute PR code. FourEyes publishes on GitHub's test merge
+commit to bind the status to the base and head. GitHub applies the merge
+restriction. The example covers ordinary PRs into `main`. Merge queues
+need separate support. See [GitHub's required status check
+documentation](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).
+
+GitHub must confirm write access for each qualifying reviewer. A team
+also needs explicit repository write access, visibility, and verified
+membership. If the default token lacks team visibility, supply a read-only
+token with access to the repository and organization members. For an email
+owner, FourEyes can verify only a matching public profile email.
+The gate uses GitHub's CODEOWNERS paths even when the local scan has custom
+sources. It covers CODEOWNERS changes only. Reviews and label events are
+processed asynchronously. GitHub's own review rules still apply.
+
+### Audit a pull request without posting
+
+```sh
+foureyes audit https://github.com/OWNER/REPO/pull/123
+```
+
+The command reads GitHub and prints the verdict without updating a comment
+or status. Set `FOUREYES_GITHUB_TOKEN` for private repositories or API
+access, or use `GH_TOKEN` or `GITHUB_TOKEN`. Set `FOUREYES_MEMBERS_TOKEN`
+when team data requires separate access. Exit codes are 0 for a passing
+verdict, 1 for a blocked verdict, and 2 if the audit cannot run.
+
 ## Authority rule set
 
 The packaged [v1 rule set](src/foureyes/rules/v1.yaml) defines the source

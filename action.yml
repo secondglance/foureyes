@@ -1,0 +1,23 @@
+name: FourEyes
+description: Require independent base-owner approval for CODEOWNERS authority changes.
+inputs:
+  members-token:
+    description: Optional read-only token for GitHub team and membership checks.
+    required: false
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+      with:
+        python-version: "3.10"
+    - name: Install FourEyes
+      shell: bash
+      env:
+        FOUREYES_ACTION_PATH: ${{ github.action_path }}
+      run: python -I -m pip install "$FOUREYES_ACTION_PATH"
+    - name: Evaluate FourEyes authority
+      shell: bash
+      env:
+        FOUREYES_GITHUB_TOKEN: ${{ github.token }}
+        FOUREYES_MEMBERS_TOKEN: ${{ inputs.members-token }}
+      run: python -I -m foureyes.action

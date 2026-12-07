@@ -2,20 +2,16 @@
 
 import argparse
 import json
+import os
 import sys
 from importlib.metadata import version
 from pathlib import Path
 
-from .delta import Transfer, compare_files, compare_refs
+from .delta import compare_files, compare_refs
+from .gate import audit_pull
+from .github import GitHub, open_pull, parse_pull_url
+from .report import cell as _cell, delta_lines, owners as _owners, verdict_lines
 from .scan import audit
-
-
-def _cell(value: str) -> str:
-    return value if value.isprintable() and "|" not in value else json.dumps(value, ensure_ascii=True)
-
-
-def _owners(owners: tuple[str, ...]) -> str:
-    return ", ".join(_cell(owner) for owner in owners) or "(unowned)"
 
 
 def _print_report(report: dict, *, list_paths: bool) -> None:
@@ -40,34 +36,6 @@ def _print_report(report: dict, *, list_paths: bool) -> None:
             print(f"{_cell(entry['path'])} | {_owners(entry['owners'])}{line}")
 
 
-def _print_delta(transfers: list[Transfer]) -> None:
-    if not transfers:
-        print("FourEyes authority diff (CODEOWNERS only). Authority transfers: 0.")
-        return
-
-    affected = sum(len(group.paths) for group in transfers)
-    gaining = {owner for group in transfers for owner in group.gained}
-    losing = {owner for group in transfers for owner in group.lost}
-    unowned = sum(len(group.paths) for group in transfers if group.became_unowned)
-    single = sum(len(group.paths) for group in transfers if group.became_single_owner)
-    print(f"FourEyes authority diff (CODEOWNERS only). Paths affected: {affected}.")
-    print(f"Owners gaining: {len(gaining)}. Owners losing: {len(losing)}.")
-    print(f"Paths becoming unowned: {unowned}. Paths becoming single-owner: {single}.")
-    for group in transfers:
-        count = len(group.paths)
-        noun = "path" if count == 1 else "paths"
-        summary = [f"On {count} {noun}, declared owners change from {_owners(group.before)} to {_owners(group.after)}."]
-        if group.gained:
-            summary.append(f"Owners gained: {_owners(group.gained)}.")
-        if group.lost:
-            summary.append(f"Owners lost: {_owners(group.lost)}.")
-        if group.became_single_owner:
-            summary.append(f"{_owners(group.after)} becomes the sole owner.")
-        print(" ".join(summary))
-        for path in group.paths:
-            print(f"  {_cell(path)}")
-
-
 def _run_diff(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     try:
         if args.head is None:
@@ -79,8 +47,22 @@ def _run_diff(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None
             transfers = compare_files(args.repo, Path(args.base), Path(args.head))
     except (OSError, ValueError) as error:
         parser.exit(2, f"foureyes diff: {_cell(str(error))}\n")
-    _print_delta(transfers)
+    print("\n".join(delta_lines(transfers)))
     raise SystemExit(int(bool(transfers)))
+
+
+def _run_audit(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    try:
+        ref = parse_pull_url(args.url)
+        token = os.environ.get("FOUREYES_GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        members_token = os.environ.get("FOUREYES_MEMBERS_TOKEN")
+        api = GitHub(token)
+        pull, trees = open_pull(api, ref)
+        verdict = audit_pull(api, ref, pull, trees, GitHub(members_token) if members_token else None)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        parser.exit(2, f"foureyes audit: {_cell(str(error))}\n")
+    print("\n".join(verdict_lines(verdict)))
+    raise SystemExit(int(not verdict.passed))
 
 
 def main() -> None:
@@ -97,12 +79,17 @@ def main() -> None:
     diff.add_argument("base", help="A Git range (<base>..<head>) or the first CODEOWNERS file.")
     diff.add_argument("head", nargs="?", help="The second CODEOWNERS file.")
     diff.add_argument("--repo", type=Path, default=Path.cwd(), help="Repository whose tracked paths are compared.")
+    pull_audit = commands.add_parser("audit", help="Evaluate a GitHub PR without posting to it.")
+    pull_audit.add_argument("url", help="URL of an open github.com pull request.")
     args = parser.parse_args()
     if args.command is None:
         parser.print_help()
         return
     if args.command == "diff":
         _run_diff(args, diff)
+        return
+    if args.command == "audit":
+        _run_audit(args, pull_audit)
         return
     try:
         report = audit(args.repo, args.ref, args.path)
