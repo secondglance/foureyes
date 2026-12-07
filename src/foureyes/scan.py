@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from .codeowners import Assignment, Codeowners, owner_kind, parse
-from .policy import load_policy, repository_path
+from .codeowners import MAX_FILE_BYTES, Assignment, Codeowners, owner_kind, parse
+from .policy import load_policy, repository_path, select_source
 from .snapshot import Snapshot
 
 
@@ -14,12 +14,12 @@ def _single_individual(assignment: Assignment) -> bool:
 def audit(repo: Path, ref: str, paths: list[str] | None = None) -> dict:
     snapshot = Snapshot(repo, ref)
     sources, templates = load_policy(snapshot)
-    source = next((item for item in sources if item.path in snapshot.files), None)
+    source = select_source(snapshot, sources)
     codeowners = Codeowners()
     diagnostics = []
     if source is not None:
         try:
-            codeowners = parse(snapshot.read_regular_file(source.path, 3 * 1024 * 1024 - 1))
+            codeowners = parse(snapshot.read_regular_file(source.path, MAX_FILE_BYTES))
         except ValueError as error:
             diagnostics.append({
                 "id": "unreadable-source", "severity": "warning", "path": source.path, "message": str(error),

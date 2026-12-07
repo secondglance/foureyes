@@ -56,6 +56,29 @@ whether branch settings require their review. GitHub uses the base
 branch's CODEOWNERS to route a pull request. FourEyes reads Git objects
 locally and makes no LLM calls.
 
+## Compare review authority
+
+```sh
+foureyes diff main..HEAD
+foureyes diff base.CODEOWNERS proposed.CODEOWNERS
+```
+
+The first command compares the two exact Git refs and uses each ref's
+active CODEOWNERS file. It checks every tracked path that exists in either
+ref against both rule sets. Adding or deleting a file alone leaves the
+rules for that path intact. The two-file form compares the named files
+against the paths tracked at `HEAD`, so you can test a proposed rule edit
+before committing it. Use `--repo` to select a different checkout.
+
+The report starts with counts, then lists the paths that share each
+ownership change. It shows the owners gained or lost, paths left unowned,
+and paths that went from zero or several owners to exactly one. A team
+counts as one declared owner. The comparison covers declared CODEOWNERS
+assignments. GitHub still decides which accounts and teams can review.
+
+`foureyes diff` exits 0 when ownership stays the same, 1 when at least
+one path changes ownership, and 2 when it cannot compare the inputs.
+
 ## Authority rule set
 
 The packaged [v1 rule set](src/foureyes/rules/v1.yaml) defines the source

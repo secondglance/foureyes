@@ -38,6 +38,11 @@ def report(repo: Path, *args: str) -> dict:
     return json.loads(result.stdout)
 
 
+def diff(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    command = [sys.executable, "-m", "foureyes", "diff", "--repo", str(repo), *args]
+    return subprocess.run(command, capture_output=True, text=True, check=False)
+
+
 @pytest.fixture
 def repo(tmp_path):
     git(tmp_path, "init", "--quiet")
@@ -204,3 +209,115 @@ match = [{kind = "path", glob = "config/OWNERS"}]
     assert [item["path"] for item in result["paths"]] == ["README.md", "new.py"]
     assert report(repo / "src")["counts"]["total"] == 4
     assert scan(repo, "--path", "../escape").returncode == 2
+
+
+def test_diff_reordered_rules_change_only_paths_with_a_new_winning_owner(repo):
+    base = commit(repo, {
+        "CODEOWNERS": "* @default\n/docs/ @org/docs\n",
+        "docs/guide.md": "",
+        "src/module.py": "",
+    })
+    commit(repo, {"CODEOWNERS": "/docs/ @org/docs\n* @default\n"})
+
+    result = diff(repo, f"{base}..HEAD")
+
+    assert result.returncode == 1
+    assert result.stderr == ""
+    assert result.stdout.splitlines() == [
+        "FourEyes authority diff (CODEOWNERS only). Paths affected: 1.",
+        "Owners gaining: 1. Owners losing: 1.",
+        "Paths becoming unowned: 0. Paths becoming single-owner: 0.",
+        "On 1 path, declared owners change from @org/docs to @default. Owners gained: @default. Owners lost: @org/docs.",
+        "  docs/guide.md",
+    ]
+
+
+def test_diff_comment_only_change_reports_zero_transfers(repo):
+    base = commit(repo, {"CODEOWNERS": "*.py @owner\n", "module.py": ""})
+    commit(repo, {"CODEOWNERS": "# Review rules\n\n*.py @owner # Keep this team\n"})
+
+    result = diff(repo, f"{base}..HEAD")
+
+    assert result.returncode == 0
+    assert result.stderr == ""
+    assert result.stdout.splitlines() == ["FourEyes authority diff (CODEOWNERS only). Authority transfers: 0."]
+
+
+def test_diff_team_rename_groups_paths_by_their_owner_sets(repo):
+    base = commit(repo, {
+        ".github/CODEOWNERS": "/docs/ @org/old\n/build/ @org/build\n",
+        "docs/one.txt": "",
+        "docs/deep/two.txt": "",
+        "build/run.sh": "",
+    })
+    commit(repo, {".github/CODEOWNERS": "/docs/ @org/new\n/build/ @org/build\n"})
+
+    result = diff(repo, f"{base}..HEAD")
+
+    assert result.returncode == 1
+    lines = result.stdout.splitlines()
+    assert len(lines) == 6
+    assert lines[0].endswith("Paths affected: 2.")
+    assert lines[1] == "Owners gaining: 1. Owners losing: 1."
+    assert lines[3] == (
+        "On 2 paths, declared owners change from @org/old to @org/new. "
+        "Owners gained: @org/new. Owners lost: @org/old."
+    )
+    assert lines[4:] == ["  docs/deep/two.txt", "  docs/one.txt"]
+
+
+def test_diff_appended_catch_all_counts_distinct_owners_and_new_single_owner_paths(repo):
+    before = "/docs/ @docs\n/src/ @org/core @org/backend\n"
+    base = commit(repo, {"CODEOWNERS": before, "docs/one.txt": "", "src/one.py": ""})
+    commit(repo, {"CODEOWNERS": before + "* @owner\n"})
+
+    result = diff(repo, f"{base}..HEAD")
+
+    assert result.returncode == 1
+    lines = result.stdout.splitlines()
+    assert lines[:3] == [
+        "FourEyes authority diff (CODEOWNERS only). Paths affected: 3.",
+        "Owners gaining: 1. Owners losing: 3.",
+        "Paths becoming unowned: 0. Paths becoming single-owner: 2.",
+    ]
+    assert [line.strip() for line in lines if line.startswith("  ")] == ["CODEOWNERS", "docs/one.txt", "src/one.py"]
+    assert sum(line.endswith("@owner becomes the sole owner.") for line in lines) == 2
+
+
+def test_diff_two_files_reports_only_paths_cleared_by_an_ownerless_rule(repo):
+    commit(repo, {"src/internal/secret.py": "", "src/public.py": ""})
+    first = repo / "base.CODEOWNERS"
+    second = repo / "head.CODEOWNERS"
+    first.write_text("/src/ @org/core\n", encoding="utf-8")
+    second.write_text("/src/ @org/core\n/src/internal/\n", encoding="utf-8")
+
+    result = diff(repo, str(first), str(second))
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [
+        "FourEyes authority diff (CODEOWNERS only). Paths affected: 1.",
+        "Owners gaining: 0. Owners losing: 1.",
+        "Paths becoming unowned: 1. Paths becoming single-owner: 0.",
+        "On 1 path, declared owners change from @org/core to (unowned). Owners lost: @org/core.",
+        "  src/internal/secret.py",
+    ]
+
+
+def test_diff_path_additions_and_deletions_with_the_same_rules_are_not_transfers(repo):
+    base = commit(repo, {"CODEOWNERS": "*.py @owner\n", "old.py": ""})
+    (repo / "old.py").unlink()
+    commit(repo, {"new.py": ""})
+
+    result = diff(repo, f"{base}..HEAD")
+
+    assert result.returncode == 0
+    assert result.stdout.splitlines() == ["FourEyes authority diff (CODEOWNERS only). Authority transfers: 0."]
+
+
+@pytest.mark.parametrize("args", [("HEAD...HEAD",), ("missing..HEAD",), ("missing-before", "missing-after")])
+def test_diff_reports_input_errors_with_exit_two(repo, args):
+    commit(repo, {"README.md": ""})
+    result = diff(repo, *args)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "foureyes diff:" in result.stderr

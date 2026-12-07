@@ -6,6 +6,9 @@ from enum import Enum, auto
 from typing import Iterable
 
 
+MAX_FILE_BYTES = 3 * 1024 * 1024 - 1
+
+
 _ACCOUNT = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 _USER = re.compile(rf"@{_ACCOUNT}(?:_{_ACCOUNT})?", re.IGNORECASE | re.ASCII)
 _TEAM = re.compile(rf"@{_ACCOUNT}/[a-z0-9]+(?:[-_][a-z0-9]+)*", re.IGNORECASE | re.ASCII)

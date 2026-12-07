@@ -31,6 +31,10 @@ class Template:
     impact: str
 
 
+def select_source(snapshot: Snapshot, sources: list[Source]) -> Source | None:
+    return next((source for source in sources if source.path in snapshot.files), None)
+
+
 def repository_path(path: str) -> str:
     if "\0" in path or any(part in {"", ".", ".."} for part in path.split("/")):
         raise ValueError(f"Expected a repository-relative path: {path!r}.")
