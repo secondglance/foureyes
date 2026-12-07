@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "foureyes"
 version = "0.0.0"
-description = "A local tool for inspecting review ownership of control plane files."
+description = "Audit repository review authority declared in CODEOWNERS."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

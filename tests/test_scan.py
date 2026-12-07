@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from foureyes.codeowners import parse
+
 
 def git(repo: Path, *args: str) -> str:
     command = ["git", "-C", str(repo), "-c", "user.name=Tester", "-c", "user.email=test@example.com", *args]
@@ -13,21 +15,27 @@ def git(repo: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def write(repo: Path, path: str, content: str) -> None:
-    file = repo / path
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(content, encoding="utf-8")
-
-
-def commit(repo: Path) -> str:
+def commit(repo: Path, files: dict[str, str]) -> str:
+    for path, contents in files.items():
+        file = repo / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(contents, encoding="utf-8")
     git(repo, "add", "--all")
     git(repo, "-c", "commit.gpgsign=false", "commit", "-m", "fixture")
     return git(repo, "rev-parse", "HEAD")
 
 
-def scan(repo: Path, *args: str) -> dict:
-    command = [sys.executable, "-m", "foureyes", "scan", str(repo), "--json", *args]
-    return json.loads(subprocess.run(command, check=True, capture_output=True, text=True).stdout)
+def scan(repo: Path, *args: str, json_output: bool = True):
+    command = [sys.executable, "-m", "foureyes", "scan", str(repo), *args]
+    if json_output:
+        command.append("--json")
+    return subprocess.run(command, capture_output=True, text=True, check=False)
+
+
+def report(repo: Path, *args: str) -> dict:
+    result = scan(repo, *args)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
 
 
 @pytest.fixture
@@ -36,124 +44,114 @@ def repo(tmp_path):
     return tmp_path
 
 
-def test_inventory_detects_control_paths_and_literal_script_references(repo):
+def test_last_match_and_ownerless_path(repo):
     files = {
-        "docs/workflows.md": "Mentions GitHub workflows and AGENTS.md.",
-        "nested/AGENTS.md": "",
-        "nested/CLAUDE.md": "",
-        ".github/workflows/build.yml": "name: build\n",
-        ".mcp.json": "{}",
-        ".codex/config.toml": "[mcp_servers.tools]\n",
-        ".devcontainer/devcontainer.json": "{}",
-        ".codespaces/config.json": "{}",
-        ".githooks/pre-commit": "",
-        ".npmrc": "",
-        "packages/plain/package.json": '{"scripts": {"test": "postinstall"}}',
-        "packages/lib/package.json": '{"scripts": {"postinstall": "node setup.js"}}',
-        "packages/lib/setup.js": "",
-        ".pre-commit-config.yaml": (
-            'repos:\n- repo: local\n  hooks:\n  - entry: python "scripts/local hook.py"\n'
-            '  - entry: sh ../../outside.sh\n'
-            '- repo: https://example.com/elsewhere\n  hooks:\n  - entry: python scripts/other.py\n'
+        ".github/CODEOWNERS": (
+            "# Owners\n\n"
+            "/ci/ @org/platform\n"
+            "/ci/ @org/second\n"
+            "/absent/ @nobody\n"
+            "/.github/CODEOWNERS @owner # explanation\n"
+            "/ci/internal/\n"
+            "*.md docs@example.com\n"
         ),
-        "scripts/local hook.py": "",
-        "scripts/other.py": "",
-        "CODEOWNERS": "/.pre-commit-config.yaml @acme/security\n/scripts/ @acme/dev\n",
+        "ci/build.yml": "",
+        "ci/internal/lint.yml": "",
+        "docs/guide.md": "This guide mentions CODEOWNERS.",
+        "payload.py": "",
     }
-    for path, content in files.items():
-        write(repo, path, content)
-    commit(repo)
-    write(repo, "untracked/AGENTS.md", "")
-    findings = {item["path"]: item for item in scan(repo)["findings"]}
+    before = commit(repo, files)
+    commit(repo, {".github/CODEOWNERS": files[".github/CODEOWNERS"] + "/ci/ @replacement\n"})
+    base, head = report(repo, "--ref", before), report(repo)
+    base_paths = {item["path"]: item for item in base["paths"]}
+    head_paths = {item["path"]: item for item in head["paths"]}
 
-    assert set(findings) == files.keys() - {"docs/workflows.md", "packages/plain/package.json", "scripts/other.py"}
-    assert findings["scripts/local hook.py"]["references"] == [{
-        "source": ".pre-commit-config.yaml",
-        "rule_id": "pre-commit",
-        "source_owners": ["@acme/security"],
-        "additional_target_owners": ["@acme/dev"],
-        "gap": "additional-target-owners",
-    }]
-
-
-def test_compare_keeps_renamed_workflow_and_reports_untouched_targets(repo):
-    write(repo, "CODEOWNERS", "* @ignored\n")
-    write(repo, ".github/CODEOWNERS", "* @default\n/.github/workflows/ @old\n/.pre-commit-config.yaml @security\n")
-    write(repo, ".github/workflows/build.yml", "name: build\n")
-    write(repo, ".github/workflows/test.yml", "name: test\n")
-    write(repo, "docs/example.md", "workflows and hooks\n")
-    write(repo, ".pre-commit-config.yaml", "repos:\n- repo: local\n  hooks:\n  - entry: sh script.sh\n")
-    write(repo, "script.sh", "#!/bin/sh\n")
-    base = commit(repo)
-    git(repo, "mv", ".github/workflows/build.yml", "docs/old build.yml")
-    write(repo, ".github/CODEOWNERS", "* @default\n/.github/workflows/ @new\n/.pre-commit-config.yaml @default\n")
-    head = commit(repo)
-    report = scan(repo, "--base", base, "--head", head)
-    findings = {item["before_path"]: item for item in report["findings"]}
-
-    assert report["before_codeowners"] == ".github/CODEOWNERS"
-    assert "docs/example.md" not in findings
-    renamed = findings[".github/workflows/build.yml"]
-    assert renamed["after_path"] == "docs/old build.yml"
-    assert renamed["before_rules"][0]["rule_id"] == "github-workflow"
-    assert renamed["after_rules"] == []
-    assert findings[".github/workflows/test.yml"]["owners_removed"] == ["@old"]
-    assert findings[".github/workflows/test.yml"]["owners_added"] == ["@new"]
-    assert findings["script.sh"]["before_references"][0]["gap"] == "additional-target-owners"
-    assert findings["script.sh"]["after_references"][0]["gap"] is None
+    assert base["counts"] == {"total": 5, "owned": 3, "unowned": 2, "single_individual": 2, "team_owned": 1}
+    assert base_paths["ci/build.yml"]["owners"] == ["@org/second"]
+    assert base_paths["ci/internal/lint.yml"] == {"path": "ci/internal/lint.yml", "owners": [], "line": 7}
+    assert set(base_paths) == files.keys()
+    assert head_paths["ci/build.yml"]["owners"] == ["@replacement"]
+    assert head_paths["ci/internal/lint.yml"]["owners"] == ["@replacement"]
+    assert head["source"]["owners"] == ["@owner"]
 
 
-def test_compare_uses_base_policy_and_renders_content_matches(repo):
-    write(repo, ".foureyes.toml", """
-schema_version = 1
-disable_rules = ["github-workflow"]
-[[rules]]
-id = "local"
-category = "ci"
-impact = "Local CI controls job routing."
-match = [{kind = "content", glob = "tasks/*.cfg", marker = "run=yes"}]
-""".lstrip())
-    write(repo, ".github/workflows/ci.yml", "name: CI\n")
-    write(repo, "tasks/first.cfg", "run=yes\n")
-    write(repo, "tasks/second.cfg", "run=no\n")
-    base = commit(repo)
-    write(repo, ".foureyes.toml", "schema_version = 1\ndisable_rules = ['unknown']\n")
-    write(repo, "tasks/first.cfg", "run=no\n")
-    commit(repo)
+def test_codeowners_search_order_and_fallback(repo):
+    docs = commit(repo, {"docs/CODEOWNERS": "* @docs\n", "docs/note.md": "mentions CODEOWNERS\n"})
+    root = commit(repo, {"CODEOWNERS": "* @root\n"})
+    github = commit(repo, {".github/CODEOWNERS": "# Present but empty.\n"})
+    assert report(repo, "--ref", docs)["source"]["path"] == "docs/CODEOWNERS"
+    assert report(repo, "--ref", root)["source"]["path"] == "CODEOWNERS"
+    all_sources = report(repo, "--ref", github)
+    assert all_sources["source"]["path"] == ".github/CODEOWNERS"
+    assert all_sources["counts"]["owned"] == 0
+    assert {item["id"] for item in all_sources["diagnostics"]} == {"unowned-codeowners"}
 
-    report = scan(repo, "--base", base)
-    findings = {item["before_path"]: item for item in report["findings"]}
-    assert set(findings) == {".foureyes.toml", "tasks/first.cfg"}
-    assert findings["tasks/first.cfg"]["before_rules"][0]["rule_id"] == "local"
-    assert findings["tasks/first.cfg"]["after_rules"] == []
-    result = subprocess.run(
-        [sys.executable, "-m", "foureyes", "scan", str(repo), "--json"], capture_output=True, text=True,
+
+def test_no_authority_source(repo):
+    commit(repo, {"docs/about.md": "Mentions CODEOWNERS", "examples/CODEOWNERS": "* @example\n"})
+    result = report(repo)
+    assert result["source"] is None
+    assert result["counts"] == {"total": 2, "owned": 0, "unowned": 2, "single_individual": 0, "team_owned": 0}
+    assert result["diagnostics"][0]["id"] == "missing-codeowners"
+    assert "No CODEOWNERS file governs" in scan(repo, json_output=False).stdout
+
+
+def test_pattern_matching_and_diagnostics():
+    rules = parse(
+        b"* @default\n"
+        b"*.js @octocat @org/js\n"
+        b"docs/* docs@example.com\n"
+        b"/build/logs/ @logs\n"
+        b"apps/ @apps\n"
+        b"/apps/github\n"
+        b"**/logs @other-logs\n"
+        b"/root/**/ci?.yaml @org/ci\n"
+        b"/deep/** @deep\n"
+        b"with\\ space/file.txt @spaces\n"
+        b"!apps/private @bad\n"
+        b"\\#ignored @bad\n"
+        b"/bad[1-5] @bad\n"
+        b"/bad-name @owner @bad/name/extra\n"
     )
-    assert result.returncode == 2
-    assert "Unknown rule IDs" in json.loads(result.stdout)["error"]
+    expected = {
+        "index.js": ("@octocat", "@org/js"),
+        "lib/index.js": ("@octocat", "@org/js"),
+        "docs/guide.md": ("docs@example.com",),
+        "docs/nested/guide.md": ("@default",),
+        "Docs/guide.md": ("@default",),
+        "build/logs/daily/report.txt": ("@other-logs",),
+        "libs/apps/config": ("@apps",),
+        "apps/github/nested/path": (),
+        "root/ci1.yaml": ("@org/ci",),
+        "root/nested/a/ci2.yaml": ("@org/ci",),
+        "deep": ("@default",),
+        "deep/leaf": ("@deep",),
+        "with space/file.txt": ("@spaces",),
+        "bad-name": ("@default",),
+    }
+    assert {path: match.owners for path, match in rules.authority_map(expected).items()} == expected
+    assert [diagnostic.line for diagnostic in rules.diagnostics] == [11, 12, 13, 14]
 
 
-def test_codeowners_pattern_precedence_case_and_empty_owner_rules(repo):
-    write(repo, "CODEOWNERS", (
-        "* @default\n"
-        "tooling/ @team\n"
-        "/work/* @direct\n"
-        "/work/.githooks/\n"
-        "/with\\ space/ @spaces # a comment\n"
-        "!AGENTS.md @invalid\n"
-    ))
-    for path in ("AGENTS.md", "nested/tooling/AGENTS.md", "another/Tooling/AGENTS.md", "work/AGENTS.md",
-                 "work/.githooks/pre-commit", "work/nested/AGENTS.md", "with space/AGENTS.md"):
-        write(repo, path, "")
-    commit(repo)
-    report = scan(repo)
-    owners = {item["path"]: item["owners"] for item in report["findings"]}
+def test_path_list_from_subdirectory_and_custom_rule_set(repo):
+    commit(repo, {
+        ".foureyes.toml": """
+schema_version = 1
+disable_rules = ["github-codeowners", "root-codeowners", "docs-codeowners"]
 
-    assert owners["AGENTS.md"] == ["@default"]
-    assert owners["nested/tooling/AGENTS.md"] == ["@team"]
-    assert owners["another/Tooling/AGENTS.md"] == ["@default"]
-    assert owners["work/AGENTS.md"] == ["@direct"]
-    assert owners["work/.githooks/pre-commit"] == []
-    assert owners["work/nested/AGENTS.md"] == ["@default"]
-    assert owners["with space/AGENTS.md"] == ["@spaces"]
-    assert "CODEOWNERS:6" in report["warnings"][0]["message"]
+[[rules]]
+id = "local-codeowners"
+category = "authority-source"
+impact = "Authority source for this audit."
+match = [{kind = "path", glob = "config/OWNERS"}]
+""".lstrip(),
+        "config/OWNERS": "* @org/team\n",
+        "src/package.py": "",
+        "README.md": "",
+    })
+    result = report(repo / "src", "--path", "README.md", "--path", "new.py", "--path", "README.md")
+    assert result["source"]["path"] == "config/OWNERS"
+    assert result["counts"]["team_owned"] == 2
+    assert [item["path"] for item in result["paths"]] == ["README.md", "new.py"]
+    assert report(repo / "src")["counts"]["total"] == 4
+    assert scan(repo, "--path", "../escape").returncode == 2

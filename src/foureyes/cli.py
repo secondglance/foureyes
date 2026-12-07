@@ -6,7 +6,7 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-from .scan import compare, inventory
+from .scan import audit
 
 
 def _cell(value: str) -> str:
@@ -14,73 +14,47 @@ def _cell(value: str) -> str:
 
 
 def _owners(owners: tuple[str, ...]) -> str:
-    return ", ".join(_cell(owner) for owner in owners) or "(none)"
+    return ", ".join(_cell(owner) for owner in owners) or "(unowned)"
 
 
-def _print_references(references: list[dict], label: str = "Referenced by") -> None:
-    for item in references:
-        details = []
-        if item["gap"] == "target-unowned":
-            details.append("script has no declared owner")
-        elif item["gap"] == "additional-target-owners":
-            details.append(f"script has additional owners: {_owners(item['additional_target_owners'])}")
-        detail = "; " + "; ".join(details) if details else ""
-        print(f"  {label} {_cell(item['source'])} (owners: {_owners(item['source_owners'])}{detail})")
-
-
-def _print_report(report: dict) -> None:
-    findings = report["findings"]
-    print(f"FourEyes scan. Control plane findings: {len(findings)}.")
-    for warning in report["warnings"]:
-        print(f"Warning ({warning['side']}): {_cell(warning['message'])}", file=sys.stderr)
-    if "commit" in report:
-        for item in findings:
-            print(f"{_cell(item['path'])} | {_owners(item['owners'])}")
-            for rule in item["rules"]:
-                print(f"  {_cell(rule['impact'])}")
-            _print_references(item["references"])
-        return
-    for item in findings:
-        old, new = item["before_path"], item["after_path"]
-        path = _cell(old or new)
-        if old is not None and new is not None and old != new:
-            path = f"{_cell(old)} -> {_cell(new)}"
-        print(f"{path} | Owners: {_owners(item['before_owners'])} -> {_owners(item['after_owners'])}")
-        impacts = dict.fromkeys(rule["impact"] for rule in item["before_rules"] + item["after_rules"])
-        for impact in impacts:
-            print(f"  {_cell(impact)}")
-        if item["before_references"] == item["after_references"]:
-            _print_references(item["after_references"])
-        else:
-            _print_references(item["before_references"], "Base reference from")
-            _print_references(item["after_references"], "Head reference from")
+def _print_report(report: dict, *, list_paths: bool) -> None:
+    counts = report["counts"]
+    print(f"FourEyes authority audit (CODEOWNERS only). Paths: {counts['total']}.")
+    print(f"Owned: {counts['owned']}. Unowned: {counts['unowned']}.")
+    print(f"Single individual owner: {counts['single_individual']}. Team-owned: {counts['team_owned']}.")
+    source = report["source"]
+    if source is None:
+        print("Authority source: none. No CODEOWNERS file governs the audited paths.")
+    else:
+        print(f"Authority source: {_cell(source['path'])} | {_owners(source['owners'])}")
+    for item in report["diagnostics"]:
+        location = item.get("path", "")
+        if "line" in item:
+            location += f":{item['line']}"
+        location = f" ({_cell(location)})" if location else ""
+        print(f"{item['severity'].capitalize()}{location}: {_cell(item['message'])}", file=sys.stderr)
+    if list_paths:
+        for entry in report["paths"]:
+            line = f" | line {entry['line']}" if entry["line"] is not None else ""
+            print(f"{_cell(entry['path'])} | {_owners(entry['owners'])}{line}")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        prog="foureyes",
-        description="Inspect review ownership of control plane files.",
-    )
+    parser = argparse.ArgumentParser(prog="foureyes", description="Audit which paths CODEOWNERS assigns to reviewers.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('foureyes')}")
     commands = parser.add_subparsers(dest="command")
-    scan = commands.add_parser("scan", help="List control plane files or compare their declared owners.")
-    scan.add_argument("path", nargs="?", type=Path, default=Path.cwd(), help="Path inside a Git worktree.")
-    revision = scan.add_mutually_exclusive_group()
-    revision.add_argument("--ref", help="Inventory this commit. Defaults to HEAD.")
-    revision.add_argument("--base", help="Compare this commit to --head.")
-    scan.add_argument("--head", help="Head commit to compare. Requires --base and defaults to HEAD.")
-    scan.add_argument("--json", action="store_true", help="Print the result as JSON.")
+    scan = commands.add_parser("scan", help="Audit CODEOWNERS coverage of a committed Git tree.")
+    scan.add_argument("repo", nargs="?", type=Path, default=Path.cwd(), help="Repository or directory inside it.")
+    scan.add_argument("--ref", default="HEAD", help="Commit to audit. Defaults to HEAD.")
+    scan.add_argument("--path", action="append", help="Only audit this repository-relative path. May be repeated.")
+    scan.add_argument("--list", action="store_true", help="Print each path and its declared owners.")
+    scan.add_argument("--json", action="store_true", help="Print the full map as JSON.")
     args = parser.parse_args()
     if args.command is None:
         parser.print_help()
         return
-    if args.head is not None and args.base is None:
-        scan.error("--head requires --base")
     try:
-        report = (
-            compare(args.path, args.base, args.head or "HEAD") if args.base is not None
-            else inventory(args.path, args.ref or "HEAD")
-        )
+        report = audit(args.repo, args.ref, args.path)
     except (OSError, ValueError) as error:
         if args.json:
             print(json.dumps({"schema_version": 1, "status": "error", "error": str(error)}))
@@ -89,4 +63,4 @@ def main() -> None:
     if args.json:
         print(json.dumps(report))
     else:
-        _print_report(report)
+        _print_report(report, list_paths=args.list or args.path is not None)

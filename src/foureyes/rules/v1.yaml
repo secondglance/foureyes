@@ -1,74 +1,29 @@
 schema_version: 1
 rules:
-  - id: agent-instructions
-    category: agent
-    impact: This can change the instructions coding agents follow.
-    match:
-      - {kind: path, glob: "**/AGENTS.md"}
-      - {kind: path, glob: "**/CLAUDE.md"}
-      - {kind: path, glob: "**/GEMINI.md"}
-      - {kind: path, glob: "**/.github/copilot-instructions.md"}
-      - {kind: path, glob: "**/.github/instructions/**/*.instructions.md"}
-      - {kind: path, glob: "**/.cursor/rules/**"}
-  - id: mcp-config
-    category: agent
-    impact: This can change which MCP servers an agent can start or contact.
-    match:
-      - {kind: path, glob: "**/.mcp.json"}
-      - {kind: path, glob: "**/mcp.json"}
-      - {kind: path, glob: "**/.vscode/mcp.json"}
-      - {kind: content, glob: "**/.codex/config.toml", marker: "[mcp_servers"}
-  - id: github-workflow
-    category: ci
-    impact: This can change what runs in GitHub Actions.
-    match:
-      - {kind: path, glob: ".github/workflows/**/*.yml"}
-      - {kind: path, glob: ".github/workflows/**/*.yaml"}
-  - id: codeowners
-    category: review
-    impact: This can change which owners GitHub requests to review future changes.
-    match:
-      - {kind: path, glob: ".github/CODEOWNERS"}
-      - {kind: path, glob: "CODEOWNERS"}
-      - {kind: path, glob: "docs/CODEOWNERS"}
-  - id: hooks
-    category: hooks
-    impact: This can change what runs when a hook fires.
-    match:
-      - {kind: path, glob: "**/.githooks/**"}
-      - {kind: path, glob: "**/.husky/**"}
-      - {kind: path, glob: "hooks/**"}
-      - {kind: path, glob: "**/.claude/hooks/**"}
-      - {kind: path, glob: "**/.codex/hooks/**"}
-      - {kind: path, glob: "**/lefthook.yml"}
-      - {kind: path, glob: "**/lefthook.yaml"}
-      - {kind: content, glob: "**/.claude/settings*.json", marker: '"hooks"'}
-  - id: pre-commit
-    category: hooks
-    impact: This can change which commands pre-commit runs.
-    match:
-      - {kind: path, glob: ".pre-commit-config.yaml"}
-      - {kind: path, glob: ".pre-commit-hooks.yaml"}
-      - {kind: reference, glob: ".pre-commit-config.yaml", extractor: pre-commit}
-  - id: development-environment
-    category: environment
-    impact: This can change how a dev container builds or what runs when it starts.
-    match:
-      - {kind: path, glob: "**/.devcontainer/**"}
-      - {kind: path, glob: "**/.devcontainer.json"}
-      - {kind: path, glob: "**/.codespaces/**"}
-  - id: package-manager
-    category: dependencies
-    impact: This can change package installation settings or install-time commands.
-    match:
-      - {kind: path, glob: "**/.npmrc"}
-      - {kind: path, glob: "**/.yarnrc"}
-      - {kind: path, glob: "**/.yarnrc.yml"}
-      - {kind: path, glob: "**/pnpm-workspace.yaml"}
-      - {kind: path, glob: "**/.pnpmfile.cjs"}
-      - {kind: reference, glob: "**/package.json", extractor: npm-lifecycle}
-  - id: foureyes-policy
-    category: review
-    impact: This can change which paths FourEyes reports.
-    match:
-      - {kind: path, glob: ".foureyes.toml"}
+  - id: github-codeowners
+    category: authority-source
+    impact: Review ownership comes from the CODEOWNERS file in .github.
+    match: [{kind: path, glob: ".github/CODEOWNERS"}]
+  - id: root-codeowners
+    category: authority-source
+    impact: Review ownership comes from the CODEOWNERS file at the repo root.
+    match: [{kind: path, glob: "CODEOWNERS"}]
+  - id: docs-codeowners
+    category: authority-source
+    impact: Review ownership comes from the CODEOWNERS file in docs.
+    match: [{kind: path, glob: "docs/CODEOWNERS"}]
+  - id: missing-codeowners
+    category: authority-audit
+    severity: warning
+    impact: No CODEOWNERS file was found. All audited paths are unowned.
+    match: [{kind: audit, check: missing-source}]
+  - id: unowned-codeowners
+    category: authority-audit
+    severity: warning
+    impact: CODEOWNERS has no declared owner.
+    match: [{kind: audit, check: unowned-source}]
+  - id: single-owner-codeowners
+    category: authority-audit
+    severity: info
+    impact: CODEOWNERS has one declared individual owner.
+    match: [{kind: audit, check: single-individual-source}]
