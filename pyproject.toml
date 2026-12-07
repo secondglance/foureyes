@@ -5,15 +5,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "foureyes"
 version = "0.0.0"
-description = "A local tool for requiring independent review of control plane changes."
+description = "A local tool for inspecting review ownership of control plane files."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{name = "SecondGlance"}]
+dependencies = ["PyYAML>=6", "tomli>=2; python_version < '3.11'"]
 
 [project.optional-dependencies]
-test = ["pytest>=8", "PyYAML>=6", "tomli>=2; python_version < '3.11'"]
+test = ["pytest>=8"]
 
 [project.scripts]
 foureyes = "foureyes.cli:main"
