@@ -1,8 +1,8 @@
 """Parse CODEOWNERS and resolve the last matching rule for each path."""
 
-import fnmatch
 import re
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import Iterable
 
 
@@ -12,12 +12,66 @@ _TEAM = re.compile(rf"@{_ACCOUNT}/[a-z0-9]+(?:[-_][a-z0-9]+)*", re.IGNORECASE | 
 _EMAIL = re.compile(r"[a-z0-9!#$%&'*+/=?^_{}|~-]+(?:\.[a-z0-9!#$%&'*+/=?^_{}|~-]+)*"
                     r"@[a-z0-9]+(?:[.-][a-z0-9]+)*", re.IGNORECASE | re.ASCII)
 _PATTERN_TOKEN = re.compile(r"(?:\\[^\r\n]|[^\s\\])+")
-_LITERALS = {"*": "[*]", "?": "[?]", "[": "[[]", "]": "[]]"}
+
+
+class Wildcard(Enum):
+    STAR = auto()
+    ONE = auto()
+
+
+@dataclass(frozen=True)
+class Component:
+    tokens: tuple[str | Wildcard, ...]
+
+    def matches(self, name: str) -> bool:
+        """Match one path component using the last star as the retry point."""
+        token_index = char_index = 0
+        star = -1
+        consumed = 0
+        while char_index < len(name):
+            token = self.tokens[token_index] if token_index < len(self.tokens) else None
+            if token is Wildcard.STAR:
+                star = token_index
+                consumed = char_index
+                token_index += 1
+            elif token is Wildcard.ONE or token == name[char_index]:
+                token_index += 1
+                char_index += 1
+            elif star != -1:
+                consumed += 1
+                char_index = consumed
+                token_index = star + 1
+            else:
+                return False
+        return all(token is Wildcard.STAR for token in self.tokens[token_index:])
+
+
+_ANY_COMPONENT = Component((Wildcard.STAR,))
+
+
+def _component(value: str) -> Component:
+    tokens = []
+    chars = iter(value)
+    for char in chars:
+        if char == "\\":
+            escaped = next(chars, None)
+            if escaped is None:
+                raise ValueError("dangling escape in path pattern")
+            tokens.append(escaped)
+        elif char in "[]":
+            raise ValueError("bracket ranges are unsupported")
+        elif char == "*":
+            tokens.append(Wildcard.STAR)
+        elif char == "?":
+            tokens.append(Wildcard.ONE)
+        else:
+            tokens.append(char)
+    return Component(tuple(tokens))
 
 
 @dataclass(frozen=True)
 class Pattern:
-    segments: tuple[re.Pattern[str] | None, ...]
+    segments: tuple[Component | None, ...]
 
     def matches(self, path: tuple[str, ...]) -> bool:
         # None represents a double-star segment. Keep all reachable pattern
@@ -30,7 +84,7 @@ class Pattern:
                 while position < end and self.segments[position] is None:
                     following.add(position)
                     position += 1
-                if position < end and self.segments[position].fullmatch(component):
+                if position < end and self.segments[position].matches(component):
                     following.add(position + 1)
             if not following:
                 return False
@@ -41,11 +95,13 @@ class Pattern:
 def _pattern(value: str) -> Pattern:
     if value.startswith(("!", r"\#")) or "//" in value:
         raise ValueError("unsupported path pattern")
+    anchored = value.startswith("/")
+    directory_only = value.endswith("/")
     components = value.strip("/").split("/")
     if any(part in {"", ".", ".."} for part in components):
         raise ValueError("invalid path pattern")
     segments = []
-    if not value.startswith("/") and len(components) == 1:
+    if not anchored and len(components) == 1:
         segments.append(None)
     if value.endswith("/**"):
         components[-1:] = ["*", "**"]
@@ -54,22 +110,10 @@ def _pattern(value: str) -> Pattern:
             if not segments or segments[-1] is not None:
                 segments.append(None)
             continue
-        translated = []
-        chars = iter(part)
-        for char in chars:
-            if char == "\\":
-                escaped = next(chars, None)
-                if escaped is None:
-                    raise ValueError("dangling escape in path pattern")
-                translated.append(_LITERALS.get(escaped, escaped))
-            elif char in "[]":
-                raise ValueError("bracket ranges are unsupported")
-            else:
-                translated.append(char)
-        segments.append(re.compile(fnmatch.translate("".join(translated))))
-    if value.endswith("/"):
-        segments.append(re.compile(fnmatch.translate("*")))
-        segments.append(None)
+        segments.append(_component(part))
+    if directory_only:
+        # A trailing slash requires at least one entry beneath the directory.
+        segments.extend((_ANY_COMPONENT, None))
     elif not value.endswith("/*") and segments[-1] is not None:
         segments.append(None)
     return Pattern(tuple(segments))
@@ -144,5 +188,6 @@ def parse(data: bytes) -> Codeowners:
         except ValueError as error:
             diagnostics.append(Diagnostic(number, str(error)))
             continue
+        # An empty owner tuple is a real rule that can override earlier owners.
         rules.append(Rule(pattern, tuple(sorted(set(owners))), number))
     return Codeowners(tuple(rules), tuple(diagnostics))

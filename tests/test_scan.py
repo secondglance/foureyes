@@ -19,7 +19,7 @@ def commit(repo: Path, files: dict[str, str]) -> str:
     for path, contents in files.items():
         file = repo / path
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(contents, encoding="utf-8")
+        file.write_text(contents, encoding="utf-8", newline="")
     git(repo, "add", "--all")
     git(repo, "-c", "commit.gpgsign=false", "commit", "-m", "fixture")
     return git(repo, "rev-parse", "HEAD")
@@ -79,12 +79,61 @@ def test_codeowners_search_order_and_fallback(repo):
     docs = commit(repo, {"docs/CODEOWNERS": "* @docs\n", "docs/note.md": "mentions CODEOWNERS\n"})
     root = commit(repo, {"CODEOWNERS": "* @root\n"})
     github = commit(repo, {".github/CODEOWNERS": "# Present but empty.\n"})
-    assert report(repo, "--ref", docs)["source"]["path"] == "docs/CODEOWNERS"
-    assert report(repo, "--ref", root)["source"]["path"] == "CODEOWNERS"
+    docs_report = report(repo, "--ref", docs)
+    assert docs_report["source"]["path"] == "docs/CODEOWNERS"
+    assert all(item["owners"] == ["@docs"] for item in docs_report["paths"])
+    root_report = report(repo, "--ref", root)
+    assert root_report["source"]["path"] == "CODEOWNERS"
+    assert all(item["owners"] == ["@root"] for item in root_report["paths"])
     all_sources = report(repo, "--ref", github)
     assert all_sources["source"]["path"] == ".github/CODEOWNERS"
     assert all_sources["counts"]["owned"] == 0
     assert {item["id"] for item in all_sources["diagnostics"]} == {"unowned-codeowners"}
+
+
+def test_cli_keeps_ownerless_assignment_and_respects_slash_boundaries(repo):
+    commit(repo, {
+        "CODEOWNERS": (
+            "* @fallback\r\n"
+            "src/*.py @python\r\n"
+            "/docs/ @docs\r\n"
+            "/docs/private/ # Clear the earlier assignment.\r\n"
+        ),
+        "docs/topic/nested.md": "",
+        "docs/private/secret.md": "",
+        "example/docs/nested.md": "",
+        "src/top.py": "",
+        "src/sub/deeper.py": "",
+    })
+    result = report(repo)
+    assignments = {item["path"]: (item["owners"], item["line"]) for item in result["paths"]}
+    assert assignments == {
+        "CODEOWNERS": (["@fallback"], 1),
+        "docs/private/secret.md": ([], 4),
+        "docs/topic/nested.md": (["@docs"], 3),
+        "example/docs/nested.md": (["@fallback"], 1),
+        "src/sub/deeper.py": (["@fallback"], 1),
+        "src/top.py": (["@python"], 2),
+    }
+    assert not any(item["id"] == "invalid-rule" for item in result["diagnostics"])
+
+
+def test_component_wildcards_and_escapes():
+    rules = parse(
+        br"/reports/**/run-*-?.log @logs" + b"\n"
+        + br"/reports/literal\*-\?.log @literal" + b"\n"
+        + br"/reports/[invalid].log @invalid" + b"\n"
+    )
+    expected = {
+        "reports/run--1.log": ("@logs",),
+        "reports/nested/run-snapshot-1.log": ("@logs",),
+        "reports/nested/run-snapshot-12.log": (),
+        "reports/run-snapshot-/.log": (),
+        "reports/literal*-?.log": ("@literal",),
+        "reports/literalX-1.log": (),
+    }
+    assert {path: match.owners for path, match in rules.authority_map(expected).items()} == expected
+    assert [diagnostic.line for diagnostic in rules.diagnostics] == [3]
 
 
 def test_no_authority_source(repo):

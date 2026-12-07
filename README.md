@@ -43,6 +43,8 @@ unowned even though `ci/build.yml` is assigned to `@acme/platform`:
 ```
 
 The last valid matching rule wins. A rule with no owners clears ownership.
+A single `*` stays within a path segment. A leading slash anchors a pattern
+at the repo root, so `/docs/` covers the root docs directory and its contents.
 FourEyes checks `.github/CODEOWNERS`, `CODEOWNERS`, and
 `docs/CODEOWNERS` in that order and uses the first one present. With
 no source, it reports all paths as unowned. A JSON path entry identifies
