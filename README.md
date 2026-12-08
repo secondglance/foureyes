@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/secondglance/foureyes/actions/workflows/ci.yml/badge.svg)](https://github.com/secondglance/foureyes/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/foureyes)](https://pypi.org/project/foureyes/)
 
 ![Simulated pull request clears CI ownership. FourEyes shows who loses authority, blocks the PR, then passes when a current CI owner approves.](docs/approval-demo.gif)
 
@@ -10,8 +11,7 @@ changes. Its GitHub Action can require approval from the current owners.
 
 ## Install
 
-Use Python 3.10 or later and Git. The PyPI install command
-`pip install foureyes` is a placeholder for the first release. Install
+Use Python 3.10 or later and Git. Install
 from this checkout:
 
 ```sh
