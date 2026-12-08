@@ -14,6 +14,7 @@ authors = [{name = "SecondGlance"}]
 dependencies = ["PyYAML>=6", "tomli>=2; python_version < '3.11'"]
 
 [project.optional-dependencies]
+mcp = ["mcp>=1.30,<2"]
 test = ["pytest>=8"]
 
 [project.scripts]

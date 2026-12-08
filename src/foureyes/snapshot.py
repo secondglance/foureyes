@@ -6,7 +6,7 @@ from pathlib import Path
 
 def git(repo: Path, *args: str) -> bytes:
     result = subprocess.run(
-        ["git", "-C", str(repo), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        ["git", "-C", str(repo), *args], stdin=subprocess.DEVNULL, capture_output=True, check=False,
     )
     if result.returncode:
         message = os.fsdecode(result.stderr).strip()

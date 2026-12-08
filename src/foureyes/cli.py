@@ -81,6 +81,8 @@ def main() -> None:
     diff.add_argument("--repo", type=Path, default=Path.cwd(), help="Repository whose tracked paths are compared.")
     pull_audit = commands.add_parser("audit", help="Evaluate a GitHub PR without posting to it.")
     pull_audit.add_argument("url", help="URL of an open github.com pull request.")
+    mcp = commands.add_parser("mcp", help="Serve local authority checks to an MCP client over stdio.")
+    mcp.add_argument("repo", nargs="?", type=Path, default=Path.cwd(), help="Git repository to serve.")
     args = parser.parse_args()
     if args.command is None:
         parser.print_help()
@@ -90,6 +92,18 @@ def main() -> None:
         return
     if args.command == "audit":
         _run_audit(args, pull_audit)
+        return
+    if args.command == "mcp":
+        try:
+            from .mcp_server import serve
+        except ModuleNotFoundError as error:
+            if error.name != "mcp":
+                raise
+            mcp.exit(2, 'foureyes mcp: install the MCP extra with python -m pip install ".[mcp]" from the checkout.\n')
+        try:
+            serve(args.repo)
+        except (OSError, ValueError) as error:
+            mcp.exit(2, f"foureyes mcp: {_cell(str(error))}\n")
         return
     try:
         report = audit(args.repo, args.ref, args.path)

@@ -32,7 +32,7 @@ class Transfer:
         return len(self.after) == 1 and len(self.before) != 1
 
 
-def _compare(before: Codeowners, after: Codeowners, paths: Iterable[str]) -> list[Transfer]:
+def compare_authority(before: Codeowners, after: Codeowners, paths: Iterable[str]) -> list[Transfer]:
     grouped: dict[tuple[tuple[str, ...], tuple[str, ...]], list[str]] = {}
     for path in sorted(paths):
         old_owners = before.resolve(path).owners
@@ -62,7 +62,7 @@ def compare_snapshots(before: Snapshot, after: Snapshot, *, github: bool = False
     paths = before.files.keys() | after.files.keys()
     source, base_rules = snapshot_codeowners(before, github=github)
     _, head_rules = snapshot_codeowners(after, github=github)
-    return source, _compare(base_rules, head_rules, paths)
+    return source, compare_authority(base_rules, head_rules, paths)
 
 
 def compare_refs(repo: Path, base: str, head: str) -> list[Transfer]:
@@ -83,4 +83,4 @@ def _read_file(path: Path) -> Codeowners:
 
 def compare_files(repo: Path, base: Path, head: Path) -> list[Transfer]:
     before, after = _read_file(base), _read_file(head)
-    return _compare(before, after, Snapshot(repo, "HEAD").files)
+    return compare_authority(before, after, Snapshot(repo, "HEAD").files)

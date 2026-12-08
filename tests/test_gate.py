@@ -289,7 +289,7 @@ def test_composite_action_and_documented_workflows_match():
     readme = (root / "README.md").read_text(encoding="utf-8")
     workflows = [yaml.load(block.split("```", 1)[0], Loader=yaml.BaseLoader)
                  for block in readme.split("```yaml\n")[1:]]
-    gate_workflow, signal = workflows
+    gate_workflow, signal = (workflow for workflow in workflows if isinstance(workflow, dict) and "on" in workflow)
     assert gate_workflow["on"]["workflow_run"]["workflows"] == [signal["name"]]
     assert signal["on"]["pull_request_review"]["types"] == ["submitted", "dismissed"]
     assert signal["permissions"] == {}

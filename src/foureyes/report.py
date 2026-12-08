@@ -22,18 +22,24 @@ def owners(values: Sequence[str]) -> str:
     return ", ".join(map(cell, values)) or "(unowned)"
 
 
+def delta_counts(transfers: Sequence[Transfer]) -> dict[str, int]:
+    return {
+        "affected_paths": sum(len(group.paths) for group in transfers),
+        "gaining_owners": len({owner for group in transfers for owner in group.gained}),
+        "losing_owners": len({owner for group in transfers for owner in group.lost}),
+        "newly_unowned": sum(len(group.paths) for group in transfers if group.became_unowned),
+        "newly_single_owner": sum(len(group.paths) for group in transfers if group.became_single_owner),
+    }
+
+
 def delta_lines(transfers: Sequence[Transfer], *, compact: bool = False) -> list[str]:
     if not transfers:
         return ["FourEyes authority diff (CODEOWNERS only). Authority transfers: 0."]
-    affected = sum(len(group.paths) for group in transfers)
-    gaining = {owner for group in transfers for owner in group.gained}
-    losing = {owner for group in transfers for owner in group.lost}
-    unowned = sum(len(group.paths) for group in transfers if group.became_unowned)
-    single = sum(len(group.paths) for group in transfers if group.became_single_owner)
+    counts = delta_counts(transfers)
     lines = [
-        f"FourEyes authority diff (CODEOWNERS only). Paths affected: {affected}.",
-        f"Owners gaining: {len(gaining)}. Owners losing: {len(losing)}.",
-        f"Paths becoming unowned: {unowned}. Paths becoming single-owner: {single}.",
+        f"FourEyes authority diff (CODEOWNERS only). Paths affected: {counts['affected_paths']}.",
+        f"Owners gaining: {counts['gaining_owners']}. Owners losing: {counts['losing_owners']}.",
+        f"Paths becoming unowned: {counts['newly_unowned']}. Paths becoming single-owner: {counts['newly_single_owner']}.",
     ]
     visible = transfers[:12] if compact else transfers
     for group in visible:

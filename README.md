@@ -3,8 +3,10 @@
 [![CI](https://github.com/secondglance/foureyes/actions/workflows/ci.yml/badge.svg)](https://github.com/secondglance/foureyes/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-FourEyes audits the review authority declared in CODEOWNERS. It shows who
-owns each tracked path and who owns the CODEOWNERS file itself.
+![Simulated pull request clears CI ownership. FourEyes shows who loses authority, blocks the PR, then passes when a current CI owner approves.](docs/approval-demo.gif)
+
+FourEyes shows who gains and loses review authority when CODEOWNERS
+changes. Its GitHub Action can require approval from the current owners.
 
 ## Install
 
@@ -17,6 +19,19 @@ python -m pip install ".[test]"
 foureyes --version
 python -m pytest
 ```
+
+## Example
+
+Appending an ownerless line can remove a team's review authority:
+
+```diff
+ /.github/workflows/ @example/ci
++/.github/workflows/
+```
+
+FourEyes reports that `@example/ci` loses ownership of the tracked workflow
+files. The gate requires approval from a verified base owner, such as an
+independent member of `@example/ci`. The demo uses a simulated PR.
 
 ## Scan review authority
 
@@ -78,6 +93,21 @@ assignments. GitHub still decides which accounts and teams can review.
 
 `foureyes diff` exits 0 when ownership stays the same, 1 when at least
 one path changes ownership, and 2 when it cannot compare the inputs.
+
+For an on-demand pre-commit check, add this entry under `repos` in
+`.pre-commit-config.yaml`. Replace `main..HEAD` with the committed
+range to compare. Pin `rev` to a reviewed commit for regular use.
+
+```yaml
+- repo: https://github.com/secondglance/foureyes
+  rev: main
+  hooks:
+    - id: foureyes-diff
+      args: [main..HEAD]
+```
+
+Run `pre-commit run --hook-stage manual foureyes-diff` to check that
+range before opening a PR.
 
 ## Gate changes to review authority on GitHub
 
@@ -198,6 +228,46 @@ access, or use `GH_TOKEN` or `GITHUB_TOKEN`. Set `FOUREYES_MEMBERS_TOKEN`
 when team data requires separate access. Exit codes are 0 for a passing
 verdict, 1 for a blocked verdict, and 2 if the audit cannot run.
 
+## Check a proposed change from an MCP client
+
+Install the optional MCP dependency from this checkout:
+
+```sh
+python -m pip install ".[mcp]"
+```
+
+Configure a local stdio server. Use the executable from the environment
+where you installed FourEyes if it is outside your client's PATH.
+
+```json
+{
+  "mcpServers": {
+    "foureyes": {
+      "command": "foureyes",
+      "args": ["mcp", "/absolute/path/to/repo"]
+    }
+  }
+}
+```
+
+- `scan` reports ownership counts, the active CODEOWNERS source, and up
+  to five diagnostics.
+- `check` takes proposed complete CODEOWNERS text as `codeowners`. It
+  returns delta counts and up to five transfer groups, with up to five
+  example paths per group. Pass `next_offset` back as `offset` for more
+  groups.
+- `explain` takes a repository-relative `path` and optional proposed
+  `codeowners` text. It shows the winning rule line and owners before
+  and after. Pass `next_owner_offset` back as `owner_offset` for more
+  owners.
+
+All three tools default to committed `HEAD`. Use `ref` to choose a
+different commit or pin a follow-up request to the returned commit SHA.
+`check` compares ownership on the tracked paths in the chosen commit.
+Use `explain` to preview a path you plan to add. These are local
+CODEOWNERS checks. They do not evaluate GitHub reviews, change files or
+refs, fetch Git objects from a remote, or call an LLM.
+
 ## Authority rule set
 
 The packaged [v1 rule set](src/foureyes/rules/v1.yaml) defines the source
@@ -230,3 +300,21 @@ match = [{ kind = "audit", check = "single-individual-source" }]
 
 The scan exits 0 when it produces a report, including reports with
 warnings. Input and Git errors that prevent the scan exit 2.
+
+## Related projects
+
+[DoNotEdit](https://github.com/secondglance/donotedit) guards generated
+files against hand edits. [OffScript](https://github.com/secondglance/offscript)
+is the planned third project in the trio.
+
+## Release verification
+
+Run the Release workflow manually to test and build the wheel and source
+distribution. A manual run saves the files as a workflow artifact.
+
+For the first release, update the package version to `0.1.0` and update
+the install instructions in the same commit. Register the PyPI trusted
+publisher for `secondglance/foureyes`, workflow `release.yml`, and
+environment `pypi`. Publishing the matching GitHub Release
+`v0.1.0` then triggers the PyPI upload. Verify the PyPI package page and
+a fresh install before making the repository public.
