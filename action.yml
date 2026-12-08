@@ -21,3 +21,6 @@ runs:
         FOUREYES_GITHUB_TOKEN: ${{ github.token }}
         FOUREYES_MEMBERS_TOKEN: ${{ inputs.members-token }}
       run: python -I -m foureyes.action
+branding:
+          icon: "eye"
+  color: "blue"
