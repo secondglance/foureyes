@@ -166,6 +166,20 @@ def test_old_head_dismissed_and_bot_reviews_do_not_count():
     assert gate.current_approvals(reviews, TREES.head) == ("owner",)
 
 
+def test_gate_uses_pr_head_when_the_first_review_is_on_an_old_commit(api):
+    api.reviews = [review("owner", head=TREES.base)]
+    stale = action.publish(api, REF)
+    assert stale.status == "blocked"
+    assert stale.approvals == ()
+    assert api.statuses[0]["state"] == "failure"
+
+    api.reviews.append(review("owner"))
+    current = action.publish(api, REF)
+    assert current.status == "passed"
+    assert current.qualifying == ("owner",)
+    assert api.statuses[0]["state"] == "success"
+
+
 def test_payload_only_with_no_codeowners_skips_attribution_and_comment(api, monkeypatch):
     monkeypatch.setattr(gate, "collect_delta", lambda *_: (None, []))
     api.commits = None
