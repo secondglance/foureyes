@@ -1,4 +1,4 @@
-name: FourEyes
+name: FourEyes CODEOWNERS
 description: Require independent base-owner approval for CODEOWNERS authority changes.
 inputs:
   members-token:
@@ -22,5 +22,5 @@ runs:
         FOUREYES_MEMBERS_TOKEN: ${{ inputs.members-token }}
       run: python -I -m foureyes.action
 branding:
-          icon: "eye"
+  icon: "eye"
   color: "blue"
