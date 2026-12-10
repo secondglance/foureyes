@@ -3,6 +3,7 @@
 [![CI](https://github.com/secondglance/foureyes/actions/workflows/ci.yml/badge.svg)](https://github.com/secondglance/foureyes/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![PyPI](https://img.shields.io/pypi/v/foureyes)](https://pypi.org/project/foureyes/)
+[![M8ven Score](https://m8ven.ai/badge/mcp/secondglance-foureyes-faawnz?v=3ecc2ca5a1f98c08d544bb0f9c79183d)](https://m8ven.ai/mcp/secondglance-foureyes-faawnz?s=readme)
 
 ![Simulated pull request clears CI ownership. FourEyes shows who loses authority, blocks the PR, then passes when a current CI owner approves.](docs/approval-demo.gif)
 
