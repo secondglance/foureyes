@@ -319,3 +319,11 @@ publisher for `secondglance/foureyes`, workflow `release.yml`, and
 environment `pypi`. Publishing the matching GitHub Release
 `v0.1.0` then triggers the PyPI upload. Verify the PyPI package page and
 a fresh install before making the repository public.
+## Tokens and permissions
+
+FourEyes reads GitHub tokens from the environment. They stay on your machine or in your CI runner; the tool sends them only to the GitHub API.
+
+- `FOUREYES_GITHUB_TOKEN` (falls back to `GH_TOKEN`, then `GITHUB_TOKEN`): used by the GitHub Action to read open pull requests and CODEOWNERS state, and to publish the verdict as a pull request comment and a commit status. In GitHub Actions the built-in `GITHUB_TOKEN` is enough; it needs `pull-requests: write` and `statuses: write` on the repository, plus read access to contents and metadata. No other scopes are used.
+- `FOUREYES_MEMBERS_TOKEN` (optional): a separate read-only token used only to resolve team membership when a CODEOWNERS entry names a team, so FourEyes can tell whether an approver is a current member. A fine-grained token with read-only organization members access is enough. If it is not set, team owners are treated conservatively and the check asks for a human decision instead of guessing.
+
+The MCP server tools (`scan`, `check`, `explain`) are read-only: they summarize and compare CODEOWNERS coverage and never write to the repository.
