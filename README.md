@@ -305,8 +305,7 @@ warnings. Input and Git errors that prevent the scan exit 2.
 ## Related projects
 
 [DoNotEdit](https://github.com/secondglance/donotedit) guards generated
-files against hand edits. [OffScript](https://github.com/secondglance/offscript)
-is the planned third project in the trio.
+files against hand edits. OffScript benchmarks pull request gates against a public paired-patch corpus: https://github.com/secondglance/offscript
 
 ## Release verification
 
