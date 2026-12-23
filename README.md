@@ -12,16 +12,29 @@ changes. Its GitHub Action can require approval from the current owners.
 
 ## Install
 
-Use Python 3.10 or later and Git. Install
-from this checkout:
+Requires Python 3.10 or later and Git.
 
 ```sh
-python -m pip install ".[test]"
+pip install foureyes
 foureyes --version
-python -m pytest
 ```
 
-## Example
+For MCP Support:
+
+```sh
+pip install "foureyes[mcp]"
+```
+
+From a development checkout:
+
+
+```sh
+pip install ".[test]"
+pytest
+```
+
+##  Example
+
 
 Appending an ownerless line can remove a team's review authority:
 
@@ -230,11 +243,11 @@ when team data requires separate access. Exit codes are 0 for a passing
 verdict, 1 for a blocked verdict, and 2 if the audit cannot run.
 
 ## Check a proposed change from an MCP client
-
-Install the optional MCP dependency from this checkout:
+ 
+Install the optional MCP dependency:
 
 ```sh
-python -m pip install ".[mcp]"
+pip install "foureyes[mcp]"
 ```
 
 Configure a local stdio server. Use the executable from the environment
@@ -296,6 +309,7 @@ id = "ownership-reminder"
 category = "authority-audit"
 severity = "warning"
 impact = "Only one individual owns CODEOWNERS."
+
 match = [{ kind = "audit", check = "single-individual-source" }]
 ```
 
@@ -305,7 +319,7 @@ warnings. Input and Git errors that prevent the scan exit 2.
 ## Related projects
 
 [DoNotEdit](https://github.com/secondglance/donotedit) guards generated
-files against hand edits. OffScript benchmarks pull request gates against a public paired-patch corpus: https://github.com/secondglance/offscript
+files against hand edits. OffScript is a paired-patch corpus for evaluating pull request gates: https://github.com/secondglance/offscript
 
 ## Release verification
 
