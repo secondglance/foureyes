@@ -297,7 +297,8 @@ message, and one `match` entry:
 The committed repo-root `.foureyes.toml` accepts `schema_version = 1`,
 `disable_rules`, and additional `[[rules]]`. IDs must be unique. An
 added rule cannot reuse a built-in ID. Added sources come after any
-remaining built-in sources. A custom audit configuration changes whatFourEyes reads and reports. GitHub keeps its own source order.
+remaining built-in sources. A custom audit configuration changes what
+FourEyes reads and reports. GitHub keeps its own source order.
 
 ```toml
 schema_version = 1
@@ -308,7 +309,6 @@ id = "ownership-reminder"
 category = "authority-audit"
 severity = "warning"
 impact = "Only one individual owns CODEOWNERS."
-
 match = [{ kind = "audit", check = "single-individual-source" }]
 ```
 
